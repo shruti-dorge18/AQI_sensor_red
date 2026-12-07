@@ -8,6 +8,7 @@ idf_component_register(
         connectivity
         aqi
         aqi_data
+        aqi_espnow
         aqi_mqtt
         littlefs
         freertos
@@ -17,5 +18,4 @@ idf_component_register(
         esp_netif
         esp_wifi
         lwip
-        display
 )

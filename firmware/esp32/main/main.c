@@ -3,7 +3,6 @@
 #include <string.h>
 #include "esp_log.h"
 #include "esp_err.h"
-#include "display.h"
 #include "wifi_config.h"
 
 #if AQI_LITTLEFS_PROVISIONING
@@ -22,7 +21,8 @@ void app_main(void)
 
     esp_err_t err = esp_littlefs_format(STORAGE_PARTITION);
 
-    if (err != ESP_OK) {
+    if (err != ESP_OK)
+    {
         ESP_LOGE(TAG, "LittleFS formatting failed: %s",
                  esp_err_to_name(err));
         return;
@@ -54,6 +54,7 @@ void app_main(void)
 #include "aqi_storage.h"
 #include "aqi_calculation.h"
 #include "aqi_data.h"
+#include "aqi_espnow.h"
 #include "aqi_mqtt.h"
 
 static const char *TAG = "AQI";
@@ -67,7 +68,7 @@ static volatile bool ntp_time_synced = false;
 
 static bool pms_initialized = false;
 static bool sht_initialized = false;
-
+static bool espnow_initialized = false;
 
 /* NTP synchronization callback. */
 static void time_sync_notification_cb(struct timeval *tv)
@@ -79,7 +80,6 @@ static void time_sync_notification_cb(struct timeval *tv)
     ESP_LOGI(TAG, "System time synchronized with NTP");
 }
 
-
 /* Verify system time. */
 static bool is_time_valid(void)
 {
@@ -87,7 +87,6 @@ static bool is_time_valid(void)
 
     return ntp_time_synced && now > 1704067200;
 }
-
 
 /*
  * Generate ISO 8601 timestamp in Indian Standard Time.
@@ -97,14 +96,16 @@ static bool is_time_valid(void)
  */
 static bool generate_timestamp(char *timestamp, size_t size)
 {
-    if (timestamp == NULL || size < 26) {
+    if (timestamp == NULL || size < 26)
+    {
         return false;
     }
 
     time_t now = time(NULL);
     struct tm local_time;
 
-    if (localtime_r(&now, &local_time) == NULL) {
+    if (localtime_r(&now, &local_time) == NULL)
+    {
         return false;
     }
 
@@ -112,7 +113,8 @@ static bool generate_timestamp(char *timestamp, size_t size)
 
     if (strftime(date_time, sizeof(date_time),
                  "%Y-%m-%dT%H:%M:%S",
-                 &local_time) == 0) {
+                 &local_time) == 0)
+    {
         return false;
     }
 
@@ -121,9 +123,6 @@ static bool generate_timestamp(char *timestamp, size_t size)
 
     return written == 25;
 }
-
-
-
 
 /* Wi-Fi event handler with temporary network scan diagnostics. */
 static void wifi_event_handler(
@@ -135,7 +134,8 @@ static void wifi_event_handler(
     (void)arg;
 
     if (event_base == WIFI_EVENT &&
-        event_id == WIFI_EVENT_STA_START) {
+        event_id == WIFI_EVENT_STA_START)
+    {
 
         ESP_LOGI(TAG, "Wi-Fi started. Scanning nearby networks...");
 
@@ -144,25 +144,27 @@ static void wifi_event_handler(
             .bssid = NULL,
             .channel = 0,
             .show_hidden = true,
-            .scan_type = WIFI_SCAN_TYPE_ACTIVE
-        };
+            .scan_type = WIFI_SCAN_TYPE_ACTIVE};
 
         esp_err_t err = esp_wifi_scan_start(&scan_config, false);
 
-        if (err != ESP_OK) {
+        if (err != ESP_OK)
+        {
             ESP_LOGE(TAG, "Wi-Fi scan failed: %s",
                      esp_err_to_name(err));
             esp_wifi_connect();
         }
-
-    } else if (event_base == WIFI_EVENT &&
-               event_id == WIFI_EVENT_SCAN_DONE) {
+    }
+    else if (event_base == WIFI_EVENT &&
+             event_id == WIFI_EVENT_SCAN_DONE)
+    {
 
         uint16_t ap_count = 0;
 
         esp_err_t err = esp_wifi_scan_get_ap_num(&ap_count);
 
-        if (err != ESP_OK) {
+        if (err != ESP_OK)
+        {
             ESP_LOGE(TAG, "Could not get AP count");
             esp_wifi_connect();
             return;
@@ -176,22 +178,25 @@ static void wifi_event_handler(
 
         wifi_ap_record_t *records = NULL;
 
-        if (records_to_read > 0) {
+        if (records_to_read > 0)
+        {
             records = calloc(records_to_read, sizeof(wifi_ap_record_t));
         }
 
         bool target_found = false;
 
-        if (records != NULL) {
+        if (records != NULL)
+        {
 
             err = esp_wifi_scan_get_ap_records(
                 &records_to_read,
-                records
-            );
+                records);
 
-            if (err == ESP_OK) {
+            if (err == ESP_OK)
+            {
 
-                for (uint16_t i = 0; i < records_to_read; i++) {
+                for (uint16_t i = 0; i < records_to_read; i++)
+                {
 
                     ESP_LOGI(TAG,
                              "SSID: %s | RSSI: %d | Channel: %d | Security: %d",
@@ -201,7 +206,8 @@ static void wifi_event_handler(
                              records[i].authmode);
 
                     if (strcmp((char *)records[i].ssid,
-                               WIFI_SSID) == 0) {
+                               WIFI_SSID) == 0)
+                    {
 
                         target_found = true;
 
@@ -210,19 +216,23 @@ static void wifi_event_handler(
                                  WIFI_SSID);
                     }
                 }
-            } else {
+            }
+            else
+            {
                 ESP_LOGE(TAG, "Could not retrieve scan records: %s",
                          esp_err_to_name(err));
             }
 
             free(records);
-
-        } else if (records_to_read > 0) {
+        }
+        else if (records_to_read > 0)
+        {
 
             ESP_LOGE(TAG, "Memory allocation failed for Wi-Fi scan");
         }
 
-        if (!target_found) {
+        if (!target_found)
+        {
             ESP_LOGE(TAG,
                      "TARGET WIFI NOT FOUND: %s",
                      WIFI_SSID);
@@ -232,39 +242,57 @@ static void wifi_event_handler(
 
         ESP_LOGI(TAG, "Attempting Wi-Fi connection...");
         esp_wifi_connect();
-
-    } else if (event_base == WIFI_EVENT &&
-               event_id == WIFI_EVENT_STA_DISCONNECTED) {
+    }
+    else if (event_base == WIFI_EVENT &&
+             event_id == WIFI_EVENT_STA_DISCONNECTED)
+    {
 
         wifi_event_sta_disconnected_t *event =
             (wifi_event_sta_disconnected_t *)event_data;
 
         xEventGroupClearBits(
             wifi_event_group,
-            WIFI_CONNECTED_BIT
-        );
+            WIFI_CONNECTED_BIT);
 
         ESP_LOGE(TAG,
                  "Wi-Fi disconnected! Reason code: %d",
                  event->reason);
 
         esp_wifi_connect();
-
-    } else if (event_base == IP_EVENT &&
-               event_id == IP_EVENT_STA_GOT_IP) {
+    }
+    else if (event_base == IP_EVENT &&
+             event_id == IP_EVENT_STA_GOT_IP)
+    {
 
         ip_event_got_ip_t *event =
             (ip_event_got_ip_t *)event_data;
 
         xEventGroupSetBits(
             wifi_event_group,
-            WIFI_CONNECTED_BIT
-        );
+            WIFI_CONNECTED_BIT);
 
         ESP_LOGI(TAG, "Wi-Fi connected! IP: " IPSTR,
                  IP2STR(&event->ip_info.ip));
 
-        if (!ntp_started) {
+        if (!espnow_initialized)
+        {
+
+            esp_err_t espnow_err = aqi_espnow_init();
+
+            if (espnow_err == ESP_OK)
+            {
+                espnow_initialized = true;
+                ESP_LOGI(TAG, "ESP-NOW sender ready");
+            }
+            else
+            {
+                ESP_LOGE(TAG, "ESP-NOW initialization failed: %s",
+                         esp_err_to_name(espnow_err));
+            }
+        }
+
+        if (!ntp_started)
+        {
 
             setenv("TZ", "IST-5:30", 1);
             tzset();
@@ -273,8 +301,7 @@ static void wifi_event_handler(
             esp_sntp_setservername(0, "pool.ntp.org");
 
             esp_sntp_set_time_sync_notification_cb(
-                time_sync_notification_cb
-            );
+                time_sync_notification_cb);
 
             esp_sntp_init();
 
@@ -285,31 +312,34 @@ static void wifi_event_handler(
     }
 }
 
-
 /* Initialize Wi-Fi. */
 static esp_err_t wifi_init(void)
 {
     wifi_event_group = xEventGroupCreate();
 
-    if (wifi_event_group == NULL) {
+    if (wifi_event_group == NULL)
+    {
         return ESP_ERR_NO_MEM;
     }
 
     esp_err_t err = esp_netif_init();
 
-    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
+    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE)
+    {
         goto cleanup_event_group;
     }
 
     err = esp_event_loop_create_default();
 
-    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
+    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE)
+    {
         goto cleanup_event_group;
     }
 
     esp_netif_t *sta_netif = esp_netif_create_default_wifi_sta();
 
-    if (sta_netif == NULL) {
+    if (sta_netif == NULL)
+    {
         err = ESP_FAIL;
         goto cleanup_event_group;
     }
@@ -318,7 +348,8 @@ static esp_err_t wifi_init(void)
 
     err = esp_wifi_init(&cfg);
 
-    if (err != ESP_OK) {
+    if (err != ESP_OK)
+    {
         goto cleanup_event_group;
     }
 
@@ -326,10 +357,10 @@ static esp_err_t wifi_init(void)
         WIFI_EVENT,
         ESP_EVENT_ANY_ID,
         wifi_event_handler,
-        NULL
-    );
+        NULL);
 
-    if (err != ESP_OK) {
+    if (err != ESP_OK)
+    {
         goto cleanup_wifi;
     }
 
@@ -337,10 +368,10 @@ static esp_err_t wifi_init(void)
         IP_EVENT,
         IP_EVENT_STA_GOT_IP,
         wifi_event_handler,
-        NULL
-    );
+        NULL);
 
-    if (err != ESP_OK) {
+    if (err != ESP_OK)
+    {
         goto cleanup_wifi_handlers;
     }
 
@@ -350,31 +381,32 @@ static esp_err_t wifi_init(void)
         (char *)wifi_config.sta.ssid,
         sizeof(wifi_config.sta.ssid),
         "%s",
-        WIFI_SSID
-    );
+        WIFI_SSID);
 
     snprintf(
         (char *)wifi_config.sta.password,
         sizeof(wifi_config.sta.password),
         "%s",
-        WIFI_PASSWORD
-    );
+        WIFI_PASSWORD);
 
     err = esp_wifi_set_mode(WIFI_MODE_STA);
 
-    if (err != ESP_OK) {
+    if (err != ESP_OK)
+    {
         goto cleanup_all_handlers;
     }
 
     err = esp_wifi_set_config(WIFI_IF_STA, &wifi_config);
 
-    if (err != ESP_OK) {
+    if (err != ESP_OK)
+    {
         goto cleanup_all_handlers;
     }
 
     err = esp_wifi_start();
 
-    if (err != ESP_OK) {
+    if (err != ESP_OK)
+    {
         goto cleanup_all_handlers;
     }
 
@@ -382,22 +414,19 @@ static esp_err_t wifi_init(void)
 
     return ESP_OK;
 
-
 cleanup_all_handlers:
 
     esp_event_handler_unregister(
         IP_EVENT,
         IP_EVENT_STA_GOT_IP,
-        wifi_event_handler
-    );
+        wifi_event_handler);
 
 cleanup_wifi_handlers:
 
     esp_event_handler_unregister(
         WIFI_EVENT,
         ESP_EVENT_ANY_ID,
-        wifi_event_handler
-    );
+        wifi_event_handler);
 
 cleanup_wifi:
 
@@ -411,7 +440,6 @@ cleanup_event_group:
     return err;
 }
 
-
 /* Publish latest data in logs. */
 static void log_aqi_data(const aqi_data_t *data)
 {
@@ -422,7 +450,8 @@ static void log_aqi_data(const aqi_data_t *data)
     ESP_LOGI(TAG, "Particulate available: %s",
              data->particulate_available ? "YES" : "NO");
 
-    if (data->particulate_available) {
+    if (data->particulate_available)
+    {
         ESP_LOGI(TAG,
                  "PM2.5: %.2f ug/m3 | PM10: %.2f ug/m3",
                  (double)data->pm25,
@@ -432,7 +461,8 @@ static void log_aqi_data(const aqi_data_t *data)
     ESP_LOGI(TAG, "Environment available: %s",
              data->environment_available ? "YES" : "NO");
 
-    if (data->environment_available) {
+    if (data->environment_available)
+    {
         ESP_LOGI(TAG,
                  "Temperature: %.2f C | Humidity: %.2f%%",
                  (double)data->temperature,
@@ -442,7 +472,8 @@ static void log_aqi_data(const aqi_data_t *data)
     ESP_LOGI(TAG, "AQI available: %s",
              data->aqi_available ? "YES" : "NO");
 
-    if (data->aqi_available) {
+    if (data->aqi_available)
+    {
         ESP_LOGI(TAG, "Current AQI: %u",
                  (unsigned)data->aqi);
     }
@@ -450,13 +481,13 @@ static void log_aqi_data(const aqi_data_t *data)
     ESP_LOGI(TAG, "==============================");
 }
 
-
 /* Main application. */
 void app_main(void)
 {
     esp_err_t err = aqi_storage_init();
 
-    if (err != ESP_OK) {
+    if (err != ESP_OK)
+    {
         ESP_LOGE(TAG, "Storage initialization failed: %s",
                  esp_err_to_name(err));
         return;
@@ -466,25 +497,21 @@ void app_main(void)
 
     err = wifi_init();
 
-    if (err != ESP_OK) {
+    if (err != ESP_OK)
+    {
         ESP_LOGE(TAG, "Wi-Fi initialization failed: %s",
                  esp_err_to_name(err));
-    } else {
-        ESP_LOGI(TAG, "Wi-Fi initialized successfully");
-
-    /* Start HTTP server for HD-A3L display. */
-    err = display_start();
-
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "Display HTTP server failed: %s",
-                 esp_err_to_name(err));
     }
+    else
+    {
+        ESP_LOGI(TAG, "Wi-Fi initialized successfully");
     }
 
     /* Start MQTT. */
     err = aqi_mqtt_start();
 
-    if (err != ESP_OK) {
+    if (err != ESP_OK)
+    {
         ESP_LOGE(TAG, "MQTT startup failed: %s",
                  esp_err_to_name(err));
     }
@@ -492,10 +519,13 @@ void app_main(void)
     /* Initialize PMS5003. */
     err = pms5003_init();
 
-    if (err == ESP_OK) {
+    if (err == ESP_OK)
+    {
         pms_initialized = true;
         ESP_LOGI(TAG, "PMS5003 initialized");
-    } else {
+    }
+    else
+    {
         ESP_LOGE(TAG, "PMS5003 initialization failed: %s",
                  esp_err_to_name(err));
     }
@@ -503,10 +533,13 @@ void app_main(void)
     /* Initialize SHT20. */
     err = sht20_init();
 
-    if (err == ESP_OK) {
+    if (err == ESP_OK)
+    {
         sht_initialized = true;
         ESP_LOGI(TAG, "SHT20 initialized");
-    } else {
+    }
+    else
+    {
         ESP_LOGE(TAG, "SHT20 initialization failed: %s",
                  esp_err_to_name(err));
     }
@@ -515,7 +548,8 @@ void app_main(void)
 
     TickType_t last_wake_time = xTaskGetTickCount();
 
-    while (1) {
+    while (1)
+    {
 
         float temperature = 0.0f;
         float humidity = 0.0f;
@@ -528,110 +562,117 @@ void app_main(void)
 
         aqi_data_t output = {0};
 
-
         /* Retry PMS5003 initialization if required. */
-        if (!pms_initialized) {
+        if (!pms_initialized)
+        {
 
             pms_err = pms5003_init();
 
-            if (pms_err == ESP_OK) {
+            if (pms_err == ESP_OK)
+            {
                 pms_initialized = true;
                 ESP_LOGI(TAG, "PMS5003 initialized successfully");
             }
         }
 
-
         /* Read PMS5003. */
-        if (pms_initialized) {
+        if (pms_initialized)
+        {
             pms_err = pms5003_read(&pm25, &pm10);
         }
 
-
         /* Retry SHT20 initialization if required. */
-        if (!sht_initialized) {
+        if (!sht_initialized)
+        {
 
             sht_err = sht20_init();
 
-            if (sht_err == ESP_OK) {
+            if (sht_err == ESP_OK)
+            {
                 sht_initialized = true;
                 ESP_LOGI(TAG, "SHT20 initialized successfully");
             }
         }
 
-
         /* Read SHT20. */
-        if (sht_initialized) {
+        if (sht_initialized)
+        {
             sht_err = sht20_read(&temperature, &humidity);
         }
 
-
         /* Populate particulate readings. */
-        if (pms_err == ESP_OK) {
+        if (pms_err == ESP_OK)
+        {
 
             output.pm25 = (float)pm25;
             output.pm10 = (float)pm10;
             output.particulate_available = true;
-
-        } else {
+        }
+        else
+        {
 
             ESP_LOGW(TAG, "PMS5003 reading failed: %s",
                      esp_err_to_name(pms_err));
         }
 
-
         /* Populate environmental readings. */
-        if (sht_err == ESP_OK) {
+        if (sht_err == ESP_OK)
+        {
 
             output.temperature = temperature;
             output.humidity = humidity;
             output.environment_available = true;
-
-        } else {
+        }
+        else
+        {
 
             ESP_LOGW(TAG, "SHT20 reading failed: %s",
                      esp_err_to_name(sht_err));
         }
 
-
         /*
          * Calculate AQI directly from the latest PM readings.
          * No 16-hour minimum or 24-hour historical average.
          */
-        if (output.particulate_available) {
+        if (output.particulate_available)
+        {
 
             uint16_t current_aqi = 0;
 
             esp_err_t aqi_err = aqi_calculate(
                 output.pm25,
                 output.pm10,
-                &current_aqi
-            );
+                &current_aqi);
 
-            if (aqi_err == ESP_OK) {
+            if (aqi_err == ESP_OK)
+            {
 
                 output.aqi = current_aqi;
                 output.aqi_available = true;
-
-            } else {
+            }
+            else
+            {
 
                 ESP_LOGE(TAG, "AQI calculation failed: %s",
                          esp_err_to_name(aqi_err));
             }
         }
 
-
         /* Generate timestamp and save complete readings. */
-        if (is_time_valid()) {
+        if (is_time_valid())
+        {
 
             if (!generate_timestamp(
                     output.timestamp,
-                    sizeof(output.timestamp))) {
+                    sizeof(output.timestamp)))
+            {
 
                 ESP_LOGE(TAG, "Timestamp generation failed");
-
-            } else if (pms_err == ESP_OK &&
-                       sht_err == ESP_OK &&
-                       output.aqi_available) {
+            }
+            else if (pms_err == ESP_OK &&
+                     sht_err == ESP_OK &&
+                     output.aqi_available)
+            {
 
                 aqi_reading_t reading = {0};
 
@@ -639,8 +680,7 @@ void app_main(void)
                     reading.timestamp,
                     sizeof(reading.timestamp),
                     "%s",
-                    output.timestamp
-                );
+                    output.timestamp);
 
                 reading.pm25 = pm25;
                 reading.pm10 = pm10;
@@ -650,35 +690,46 @@ void app_main(void)
 
                 esp_err_t save_err = aqi_storage_save(&reading);
 
-                if (save_err != ESP_OK) {
+                if (save_err != ESP_OK)
+                {
 
                     ESP_LOGE(TAG, "Upload queue save failed: %s",
                              esp_err_to_name(save_err));
-
-                } else {
+                }
+                else
+                {
 
                     ESP_LOGI(TAG, "Reading saved to upload queue");
                 }
             }
-
-        } else {
+        }
+        else
+        {
 
             ESP_LOGW(TAG,
                      "NTP not synchronized; timestamped storage skipped");
         }
 
-
         /* Publish latest data for other components. */
         aqi_data_publish(&output);
 
-        log_aqi_data(&output);
+        /* Send latest readings to the red display ESP32. */
+        if (espnow_initialized)
+        {
+            esp_err_t send_err = aqi_espnow_send(&output);
 
+            if (send_err != ESP_OK)
+            {
+                ESP_LOGW(TAG, "ESP-NOW data transmission failed");
+            }
+        }
+
+        log_aqi_data(&output);
 
         /* One sampling cycle every 60 seconds. */
         vTaskDelayUntil(
             &last_wake_time,
-            pdMS_TO_TICKS(60000)
-        );
+            pdMS_TO_TICKS(60000));
     }
 }
 
