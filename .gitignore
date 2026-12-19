@@ -40,17 +40,6 @@ temp/
 .DS_Store
 Thumbs.db
 
-# ESP-IDF test application configuration
-firmware/esp32/tests/aqi_test_app/sdkconfig
-firmware/esp32/tests/aqi_test_app/sdkconfig.old
-firmware/esp32/tests/aqi_test_app/build/
-
-# Host test executables
-firmware/esp32/tests/host/aqi_tests
-firmware/esp32/tests/host/aqi_history_tests
-firmware/esp32/tests/host/aqi_storage_tests
-firmware/esp32/tests/host/aqi_data_tests
-
 # Local firmware credentials
 firmware/esp32/.env
 # Local MQTT credentials
