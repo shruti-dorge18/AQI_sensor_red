@@ -53,6 +53,7 @@ void app_main(void)
 #include "pms5003.h"
 #include "aqi_storage.h"
 #include "aqi_calculation.h"
+#include "aqi_history.h"
 #include "aqi_data.h"
 #include "aqi_espnow.h"
 #include "aqi_mqtt.h"
@@ -456,6 +457,10 @@ static void log_aqi_data(const aqi_data_t *data)
                  "PM2.5: %.2f ug/m3 | PM10: %.2f ug/m3",
                  (double)data->pm25,
                  (double)data->pm10);
+        ESP_LOGI(TAG, "Trailing 24h PM averages: PM2.5=%.2f PM10=%.2f ug/m3 (%u valid minutes)",
+                 (double)data->pm25_average,
+                 (double)data->pm10_average,
+                 (unsigned)data->valid_minutes);
     }
 
     ESP_LOGI(TAG, "Environment available: %s",
@@ -547,6 +552,7 @@ void app_main(void)
     ESP_LOGI(TAG, "Operation AQI firmware started");
 
     TickType_t last_wake_time = xTaskGetTickCount();
+    bool aqi_history_initialized = false;
 
     while (1)
     {
@@ -600,6 +606,32 @@ void app_main(void)
             sht_err = sht20_read(&temperature, &humidity);
         }
 
+        /* Load persistent history once wall-clock time is synchronized. */
+        time_t current_time = time(NULL);
+        if (!aqi_history_initialized && is_time_valid()) {
+            esp_err_t init_err = aqi_history_init((uint32_t)current_time);
+            if (init_err == ESP_OK) {
+                aqi_history_initialized = true;
+                ESP_LOGI(TAG, "Persistent PM history loaded");
+            } else {
+                ESP_LOGE(TAG, "PM history load failed: %s",
+                         esp_err_to_name(init_err));
+            }
+        }
+
+        /* Persist each valid PM sample in its independent 24-hour ring. */
+        if (aqi_history_initialized) {
+            esp_err_t history_err = aqi_history_add(
+                (uint32_t)current_time,
+                pm25,
+                pm10,
+                pms_err == ESP_OK);
+
+            if (history_err != ESP_OK) {
+                ESP_LOGE(TAG, "PM history update failed: %s",
+                         esp_err_to_name(history_err));
+            }
+        }
         /* Populate particulate readings. */
         if (pms_err == ESP_OK)
         {
@@ -630,18 +662,25 @@ void app_main(void)
                      esp_err_to_name(sht_err));
         }
 
-        /*
-         * Calculate AQI directly from the latest PM readings.
-         * No 16-hour minimum or 24-hour historical average.
+        /* CPCB PM sub-indices use trailing 24-hour averages and require
+         * at least 16 hours of data (960 one-minute samples).
          */
-        if (output.particulate_available)
+        aqi_history_average_t pm_average = {0};
+        if (aqi_history_initialized &&
+            aqi_history_get_average((uint32_t)current_time, &pm_average) == ESP_OK) {
+            output.pm25_average = pm_average.pm25_average;
+            output.pm10_average = pm_average.pm10_average;
+            output.valid_minutes = pm_average.valid_minutes;
+        }
+
+        if (pm_average.valid_minutes >= AQI_HISTORY_MIN_VALID_MINUTES)
         {
 
             uint16_t current_aqi = 0;
 
             esp_err_t aqi_err = aqi_calculate(
-                output.pm25,
-                output.pm10,
+                output.pm25_average,
+                output.pm10_average,
                 &current_aqi);
 
             if (aqi_err == ESP_OK)

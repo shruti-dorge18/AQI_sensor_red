@@ -11,6 +11,9 @@ typedef struct {
 
     float pm25;
     float pm10;
+    float pm25_average;
+    float pm10_average;
+    uint16_t valid_minutes;
     float temperature;
     float humidity;
 
