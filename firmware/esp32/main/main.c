@@ -284,6 +284,23 @@ static void wifi_event_handler(
             {
                 espnow_initialized = true;
                 ESP_LOGI(TAG, "ESP-NOW sender ready");
+
+                /*
+                 * The first sensor sample can finish while Wi-Fi is still
+                 * connecting. Send that cached sample now instead of making
+                 * the display wait for the next 60-second sampling cycle.
+                 */
+                aqi_data_t latest;
+                if (aqi_data_get_latest(&latest))
+                {
+                    esp_err_t send_err = aqi_espnow_send(&latest);
+                    if (send_err != ESP_OK)
+                    {
+                        ESP_LOGW(TAG,
+                                 "Initial ESP-NOW data transmission failed: %s",
+                                 esp_err_to_name(send_err));
+                    }
+                }
             }
             else
             {
