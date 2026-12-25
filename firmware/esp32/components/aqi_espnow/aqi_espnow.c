@@ -9,10 +9,11 @@
 
 static const char *TAG = "AQI_ESPNOW";
 
-/* MAC address of the display-side ESP32. */
-static const uint8_t display_mac[6] = {
-    0xB4, 0xA6, 0x4A, 0x80, 0xB7, 0xA8
+/* Display peer MAC; ESP-NOW runs on Wi-Fi channel 6. */
+static const uint8_t peer_mac[6] = {
+    0x7C, 0x87, 0xCE, 0x27, 0xFE, 0xEC
 };
+static const uint8_t espnow_channel = 6;
 
 static uint32_t packet_sequence = 0;
 
@@ -37,15 +38,9 @@ esp_err_t aqi_espnow_init(void)
 {
     uint8_t channel = 0;
     wifi_second_chan_t second_channel;
-
-    esp_err_t err = esp_wifi_get_channel(
-        &channel,
-        &second_channel
-    );
-
+    esp_err_t err = esp_wifi_get_channel(&channel, &second_channel);
     if (err != ESP_OK) {
-        ESP_LOGE(TAG, "Failed to get Wi-Fi channel: %s",
-                 esp_err_to_name(err));
+        ESP_LOGE(TAG, "Failed to get Wi-Fi channel: %s", esp_err_to_name(err));
         return err;
     }
 
@@ -70,9 +65,9 @@ esp_err_t aqi_espnow_init(void)
 
     esp_now_peer_info_t peer = {0};
 
-    memcpy(peer.peer_addr, display_mac, sizeof(display_mac));
+    memcpy(peer.peer_addr, peer_mac, sizeof(peer_mac));
 
-    peer.channel = channel;
+    peer.channel = espnow_channel;
     peer.ifidx = WIFI_IF_STA;
     peer.encrypt = false;
 
@@ -86,7 +81,9 @@ esp_err_t aqi_espnow_init(void)
     }
 
     ESP_LOGI(TAG, "ESP-NOW initialized successfully");
-    ESP_LOGI(TAG, "Display peer registered");
+    ESP_LOGI(TAG, "Peer %02X:%02X:%02X:%02X:%02X:%02X registered",
+             peer_mac[0], peer_mac[1], peer_mac[2],
+             peer_mac[3], peer_mac[4], peer_mac[5]);
 
     return ESP_OK;
 }
@@ -131,7 +128,7 @@ esp_err_t aqi_espnow_send(const aqi_data_t *data)
     }
 
     esp_err_t err = esp_now_send(
-        display_mac,
+        peer_mac,
         (const uint8_t *)&packet,
         sizeof(packet)
     );

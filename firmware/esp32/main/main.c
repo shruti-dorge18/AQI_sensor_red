@@ -407,6 +407,9 @@ static esp_err_t wifi_init(void)
         "%s",
         WIFI_PASSWORD);
 
+    /* Keep the station scan and ESP-NOW peer on the requested channel. */
+    wifi_config.sta.channel = 6;
+
     err = esp_wifi_set_mode(WIFI_MODE_STA);
 
     if (err != ESP_OK)
